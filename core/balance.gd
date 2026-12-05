@@ -29,10 +29,21 @@ const JOIN_TOL := 0.5  # 線の終わりと次の線の始まりの高さの差�
 const SPIN_CENTER_H := 30.0  # 0.5 m = 空中の縮めた姿勢のおなか(docs/phase1-spin-center.png で 0・30・50 を見比べて決めた)
 const HEAD_H := 80.0  # 足元から頭のてっぺんまで(空中の縮めた姿勢)。逆さで頭が地面に入ったら転ぶ
 
+# --- 手すり・マニュアル(§9.10 の釣り合い。RAIL_CATCH・GRIND_FULL_TOL は §9.10 に無い)
+const BALANCE_DRIFT_BASE := 0.4  # 針が倒れる速さ(1 秒あたり)
+const BALANCE_DRIFT_GROW := 0.15  # 乗っている 1 秒ごとに足す速さ(FR-8)
+const BALANCE_CORRECT := 2.0  # 上下を押している間に針を戻す速さ
+const RAIL_CATCH := 20.0  # 空中で足元が手すりの上下この距離にいれば、手すりのボタンで乗る
+const GRIND_FULL_TOL := 40.0  # お題「端から端まで」: 手すりの長さからこれだけ短くても端から端と数える
+
+# --- 目標(§9.10 に無い)
+const STICKER_R := 45.0  # 体の中心(足元から SPIN_CENTER_H 上)とステッカーの距離がこれ以下なら拾う
+
 # --- 連鎖とヒットストップ(§9.10)
 const HITSTOP_BANK := 4  # 着地の確定
 const HITSTOP_BIG_BANK := 8  # 大きい確定
 const BIG_BANK_COUNT := 3  # 技の数がこれ以上なら「大きい確定」(§9.10 に無い)
+const REPEAT_DECAY := 0.5  # 同じ技を連鎖の中でくり返すと、その技の点がこの倍ずつになる(D-5)
 
 # --- 画面(§9.10 に無い。ui だけが使う。時間は ms)
 const SCREEN_W := 1280.0
@@ -54,4 +65,8 @@ const SFX_VOLUME_DB := -6.0
 const SFX_VOICES := 8
 const BANK_PITCH_MAX := 7  # 確定の音は技の数ごとに半音上げる。その上限
 
+const BALANCE_BAR := Vector2(18.0, 150.0)  # 釣り合いの針の目盛り(滑る人の右に縦に出す)
+const BALANCE_BAR_GAP := 70.0  # 足元から目盛りまでの横の距離
+const STICKER_DRAW_R := 16.0  # ステッカーの絵(形だけ)
+const RAIL_POST_STEP := 120.0  # 手すりの支柱の間
 const SMOKE_TIMEOUT_SECONDS := 90.0  # --smoke の打ち切り

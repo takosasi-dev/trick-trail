@@ -3,6 +3,17 @@
   "tricks": [
     { "name": "kickflip", "label": "キックフリップ", "kind": "flip", "dir": "left", "ticks": 40, "points": 200 },
     { "name": "heelflip", "label": "ヒールフリップ", "kind": "flip", "dir": "right", "ticks": 40, "points": 200 },
+    { "name": "pop_shove_it", "label": "ポップショービット", "kind": "flip", "dir": "up", "ticks": 40, "points": 150 },
+    { "name": "impossible", "label": "インポッシブル", "kind": "flip", "dir": "down", "ticks": 40, "points": 250 },
+    { "name": "indy", "label": "インディー", "kind": "grab", "dir": "up", "ticks_min": 20, "points": 150, "points_per_sec": 120 },
+    { "name": "melon", "label": "メロン", "kind": "grab", "dir": "down", "ticks_min": 20, "points": 150, "points_per_sec": 120 },
+    { "name": "nosegrab", "label": "ノーズグラブ", "kind": "grab", "dir": "right", "ticks_min": 20, "points": 150, "points_per_sec": 120 },
+    { "name": "tailgrab", "label": "テールグラブ", "kind": "grab", "dir": "left", "ticks_min": 20, "points": 150, "points_per_sec": 120 },
+    { "name": "fifty_fifty", "label": "フィフティフィフティ", "kind": "grind", "dir": "none", "points": 100, "points_per_sec": 100 },
+    { "name": "nosegrind", "label": "ノーズグラインド", "kind": "grind", "dir": "up", "points": 150, "points_per_sec": 150 },
+    { "name": "five_o", "label": "ファイブオー", "kind": "grind", "dir": "down", "points": 150, "points_per_sec": 150 },
+    { "name": "manual", "label": "マニュアル", "kind": "manual", "dir": "up", "points": 100, "points_per_sec": 100 },
+    { "name": "nose_manual", "label": "ノーズマニュアル", "kind": "manual", "dir": "down", "points": 120, "points_per_sec": 120 },
     { "name": "front_spin", "label": "前回り", "kind": "spin", "dir": "front", "points": 300 },
     { "name": "back_spin", "label": "後ろ回り", "kind": "spin", "dir": "back", "points": 300 }
   ]

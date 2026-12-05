@@ -1,5 +1,5 @@
 # 入力の記録(data/replays/<コース>.json)を、step() 1 回ごとの入力の列に広げる。テストと --smoke が使う。
-# 記録の形: {"version": 1, "course": "1-1", "seed": 1, "inputs": [[回数, "文字"], ...]}。文字は L 左・R 右・U 上・D 下・O 跳ぶ・F 回す・P 押す・X 区間のやり直し。
+# 記録の形: {"version": 1, "course": "1-1", "seed": 1, "inputs": [[回数, "文字"], ...]}。文字は L 左・R 右・U 上・D 下・O 跳ぶ・F 回す・G つかむ・N 手すり・P 押す・X 区間のやり直し。
 # 回数は step() を呼ぶ回数(ヒットストップの間の step も 1 回に数える)。
 extends RefCounted
 
@@ -8,7 +8,7 @@ const DIR := "res://data/replays"
 
 static func input_of(keys: String) -> Dictionary:
 	return {"x": (1 if "R" in keys else 0) - (1 if "L" in keys else 0), "y": (1 if "D" in keys else 0) - (1 if "U" in keys else 0),
-		"ollie": "O" in keys, "flip": "F" in keys, "push": "P" in keys, "restart": "X" in keys}
+		"ollie": "O" in keys, "flip": "F" in keys, "grab": "G" in keys, "grind": "N" in keys, "push": "P" in keys, "restart": "X" in keys}
 
 
 static func keys_of(inp: Dictionary) -> String:
@@ -17,6 +17,8 @@ static func keys_of(inp: Dictionary) -> String:
 	k += "U" if int(inp["y"]) < 0 else ("D" if int(inp["y"]) > 0 else "")
 	k += "O" if inp["ollie"] else ""
 	k += "F" if inp["flip"] else ""
+	k += "G" if inp.get("grab", false) else ""
+	k += "N" if inp.get("grind", false) else ""
 	k += "P" if inp["push"] else ""
 	k += "X" if inp.get("restart", false) else ""
 	return k

@@ -57,6 +57,28 @@ func test_replay_covers_phase1() -> bool:
 	return true
 
 
+func test_replay_covers_phase2() -> bool:
+	# 1-1 の記録が Phase 2 の物を通る: つかみ技・新しい回し技・手すり 2 本(端から端まで)・マニュアルで着く・マニュアルから跳ぶ・
+	# くり返しで減った技・ステッカー 5 枚・お題 2 つ・点の段。期待の数は記録の写しなので、ここで下限を直に書く
+	var r := play("1-1")
+	var ev: Array = r["events"]
+	var count := func(t: String) -> int: return ev.filter(func(e: Dictionary) -> bool: return e["type"] == t).size()
+	var names := ev.filter(func(e: Dictionary) -> bool: return e["type"] == "trick_end").map(func(e: Dictionary) -> String: return e["name"])
+	for n: String in ["tailgrab", "melon", "pop_shove_it", "fifty_fifty", "manual"]:
+		ok(n in names, "技 %s を出した: %s" % [n, names])
+	ok(count.call("grind_start") >= 2, "手すりに 2 回乗る")
+	ok(ev.any(func(e: Dictionary) -> bool: return e["type"] == "grind_end" and e["full"]), "手すりを端から端まで")
+	ok(count.call("manual_start") >= 1, "マニュアル")
+	ok(ev.any(func(e: Dictionary) -> bool: return e["type"] == "trick_end" and int(e["repeat"]) >= 1), "くり返しで減った技がある")
+	eq(count.call("sticker"), 5, "ステッカー 5 枚")
+	var goals := ev.filter(func(e: Dictionary) -> bool: return e["type"] == "goal").map(func(e: Dictionary) -> String: return e["id"])
+	for g: String in ["score1", "stickers", "long_rail", "chain4"]:
+		ok(g in goals, "目標 %s: %s" % [g, goals])
+	var bank := ev.filter(func(e: Dictionary) -> bool: return e["type"] == "combo_bank")
+	ok(bank.any(func(e: Dictionary) -> bool: return int(e["count"]) >= 4), "手すり・マニュアルでつないだ 4 つ以上の連鎖を確定")
+	return true
+
+
 func test_inv1_same_input_same_snapshot() -> bool:
 	var a := play("1-1")
 	var b := play("1-1")
@@ -84,14 +106,38 @@ func test_ac7_bail_keeps_banked_score() -> bool:
 	return true
 
 
+static func tdef(n: String) -> Dictionary:
+	for t: Dictionary in CourseStore.load_tricks()["tricks"]:
+		if t["name"] == n:
+			return t
+	return {}
+
+
 func test_d6_score_is_total_times_count() -> bool:
 	var c := Combo.new()
-	c.add("kickflip", 200)
-	c.add("heelflip", 200)
-	c.add("front_spin", 300)
+	c.add(tdef("kickflip"))
+	c.add(tdef("heelflip"))
+	c.add(tdef("front_spin"))
 	eq(c.value(), (200 + 200 + 300) * 3, "合計 × 技の数(D-6)")
 	c.clear()
 	eq(c.value(), 0, "空")
+	return true
+
+
+func test_ac6_repeat_decay() -> bool:
+	# AC-6: キックフリップを 3 回入れた連鎖の点 = 200 × (1 + 0.5 + 0.25) × 3(初期値の時)
+	eq(B.REPEAT_DECAY, 0.5, "REPEAT_DECAY の初期値")
+	var c := Combo.new()
+	var got: Array = []
+	for i in 3:
+		got.append(c.add(tdef("kickflip")))
+	eq(got, [200, 100, 50], "足した点が半分ずつ(D-5)")
+	eq(c.value(), roundi(200 * (1 + 0.5 + 0.25) * 3), "確定の点")
+	eq(c.tricks.map(func(t: Dictionary) -> int: return t["repeat"]), [0, 1, 2], "減った回数(FR-10 の表示)")
+	c.add(tdef("heelflip"))
+	eq(c.tricks[-1]["points"], 200, "違う技は減らない")
+	c.clear()
+	eq(c.add(tdef("kickflip")), 200, "連鎖が終われば数え直す")
 	return true
 
 
@@ -115,7 +161,9 @@ func test_ac8_bot_stays_on_line_all_courses() -> bool:
 		for i in 2400:
 			w.step(bot.next_input(w))
 			w.events()
-			if w.skater.state != "air":
+			if w.skater.state == "grind":  # 手すりの上は手すりの線の上
+				worst = maxf(worst, w.ground.distance_to_line(w.skater.ri, w.skater.pos, true))
+			elif w.skater.state != "air":
 				ground_ticks += 1
 				worst = maxf(worst, w.ground.distance_to_line(w.skater.li, w.skater.pos))
 		ok(ground_ticks > 600, "%s: 地面にいた tick %d" % [id, ground_ticks])
@@ -124,22 +172,26 @@ func test_ac8_bot_stays_on_line_all_courses() -> bool:
 
 
 func test_pos_never_jumps() -> bool:
-	# 踏み切り・着地・空中の回転(回る中心 SPIN_CENTER_H)で、足元が 1 tick に飛ばない(転んだ tick は除く)
+	# 踏み切り・着地・空中の回転(回る中心 SPIN_CENTER_H)で、足元が 1 tick に飛ばない(転んだ tick は除く。手すりに乗る tick は RAIL_CATCH まで寄せてよい)
 	var r := play("1-1")
 	var worst := 0.0
 	var at := 0
 	var prev: Variant = null
 	var prev_speed := 0.0
+	var prev_state := ""
 	for s: String in r["snaps"]:
 		var sk: Dictionary = JSON.parse_string(s)["skater"]
 		var p := Vector2(sk["pos"][0], sk["pos"][1])
 		var v := Vector2(sk["vel"][0], sk["vel"][1])
 		if prev != null and sk["state"] != "bail":  # 頭から転んだ時は足元を地面へ下ろす(飛んでよい)
 			var d: float = (p - prev).length() - maxf(v.length(), prev_speed) * B.DT
+			if sk["state"] == "grind" and prev_state == "air":
+				d -= B.RAIL_CATCH
 			if d > worst:
 				worst = d
 				at = int(JSON.parse_string(s)["tick"])
 		prev = p
 		prev_speed = v.length()
+		prev_state = sk["state"]
 	ok(worst <= 4.0, "1 tick の動きが速さの分を超えた最大 %.2f px(tick %d)" % [worst, at])
 	return true

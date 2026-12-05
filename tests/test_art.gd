@@ -23,6 +23,13 @@ func test_skater_sheet_loads() -> bool:
 	for anim: String in ["crouch", "ollie", "kickflip", "heelflip", "bail"]:
 		eq(f.get_animation_loop(anim), false, "%s は繰り返さない(core の時間でコマを置く)" % anim)
 	ok(f.get_frame_count("ollie") > B.OLLIE_TUCK_FRAME, "跳ぶの膝を抱えたコマがある")
+	# core が snapshot の anim に出す技の名前(回し技・つかみ技・手すり・マニュアル)が全部シートにある。手すり・マニュアルは繰り返す
+	for t: Dictionary in CourseStore.load_tricks()["tricks"]:
+		if t["kind"] == "spin":
+			continue
+		ok(f.has_animation(t["name"]), "技 %s の動きが無い" % t["name"])
+		if f.has_animation(t["name"]):
+			eq(f.get_animation_loop(t["name"]), t["kind"] in ["grind", "manual"], "%s の繰り返し" % t["name"])
 	eq(float(s["scale"]), 0.5, "2 倍で描いて半分で出す(共通 §5.2)")
 	return true
 
@@ -37,7 +44,9 @@ func test_sheet_counts_match_json() -> bool:
 
 func test_marks_once() -> bool:
 	var s := Sprites.load_sheet("skater")
-	for pair: Array in [["push", "step"], ["ollie", "pop"], ["kickflip", "flick"], ["kickflip", "catch"], ["heelflip", "flick"], ["heelflip", "catch"]]:
+	for pair: Array in [["push", "step"], ["ollie", "pop"], ["kickflip", "flick"], ["kickflip", "catch"], ["heelflip", "flick"], ["heelflip", "catch"],
+			["pop_shove_it", "flick"], ["pop_shove_it", "catch"], ["impossible", "flick"], ["impossible", "catch"],
+			["indy", "grab"], ["melon", "grab"], ["nosegrab", "grab"], ["tailgrab", "grab"]]:
 		var found := 0
 		for m: Array in s["marks"][pair[0]]:
 			if pair[1] in m:
@@ -50,10 +59,11 @@ func test_flip_tricks_last_trick_ticks() -> bool:
 	# 回し技の絵の長さ = tricks.json の ticks(この間に着くと転ぶ)。絵の印 pop の位置も balance と合う
 	var doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/skater.json"))
 	for t: Dictionary in CourseStore.load_tricks()["tricks"]:
-		if t["kind"] != "flip":
-			continue
-		var a: Dictionary = doc["animations"][t["name"]]
-		eq(roundi(a["frames"].size() / float(a["fps"]) * B.TICK_HZ), int(t["ticks"]), "%s の絵の長さ(tick)" % t["name"])
+		var a: Dictionary = doc["animations"].get(t["name"], {})
+		if t["kind"] == "flip":
+			eq(roundi(a["frames"].size() / float(a["fps"]) * B.TICK_HZ), int(t["ticks"]), "%s の絵の長さ(tick)" % t["name"])
+		elif t["kind"] == "grab":  # つかみ技は ticks_min で手が板に届く(最後のコマはつかんだまま止める)
+			eq(roundi((a["frames"].size() - 1) / float(a["fps"]) * B.TICK_HZ), int(t["ticks_min"]), "%s の伸ばす長さ(tick)" % t["name"])
 	ok("pop" in doc["animations"]["ollie"]["frames"][B.OLLIE_POP_FRAME]["marks"], "OLLIE_POP_FRAME が印 pop のコマ")
 	eq(roundi(doc["animations"]["bail"]["frames"].size() / float(doc["animations"]["bail"]["fps"]) * B.TICK_HZ), B.BAIL_TICKS, "転ぶの絵の長さ = BAIL_TICKS")
 	return true

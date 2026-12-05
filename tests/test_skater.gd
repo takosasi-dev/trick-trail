@@ -8,7 +8,7 @@ const Replay := preload("res://core/replay.gd")
 
 
 static func course(ground: Array, start: Array) -> Dictionary:
-	return {"version": 1, "id": "t", "ground": ground, "start": start}
+	return {"version": 1, "id": "t", "time_seconds": 0, "ground": ground, "start": start}
 
 
 static func flat() -> World:
@@ -294,11 +294,101 @@ func test_restart_goes_to_section_start() -> bool:
 	var w := World.new(c, 1)
 	w.skater.place(3000.0)
 	w.skater.v = 400.0
-	w.combo.add("kickflip", 200)
+	w.combo.add({"name": "kickflip", "points": 200})
 	w.step(k("X"))
 	ok(w.skater.pos.x == 2000.0 and w.skater.v == 0.0, "今いる区間の始まりに止まって立つ")
 	eq(w.combo.count(), 0, "連鎖は捨てる")
 	eq(w.events()[0]["type"], "restart", "events")
 	w.step(k("X"))
 	eq(w.skater.pos.x, 2000.0, "押したままでは続けて効かない")
+	return true
+
+
+func test_no_spin_during_flip_motion() -> bool:
+	# Phase 2 の決定 (b): 回し技の動きの間(ticks)は、左右を押していても回らない。終われば回る
+	var w := flat()
+	put_in_air(w, Vector2(1000, 0), Vector2(0, -900), 0.0)
+	w.step(k("LF"))
+	for i in 38:
+		w.step(k("L"))
+	eq(w.skater.angle, 0.0, "キックフリップの動きの間は左を押し続けても回らない")
+	w.step(k("L"))
+	w.step(k("L"))
+	ok(w.skater.angle < 0.0, "動きが終わると回る: %.2f" % w.skater.angle)
+	return true
+
+
+## 高い所で止まった空中から、keys を 1 tick 押して技を始め、then を押し続けて n tick 進める。出た events を返す。
+static func air_trick(keys: String, then: String, n: int) -> Array:
+	var w := flat()
+	put_in_air(w, Vector2(1000, -20000), Vector2.ZERO, 0.0)
+	var ev: Array = []
+	w.step(k(keys))
+	ev.append_array(w.events())
+	for i in n:
+		w.step(k(then))
+		for e: Dictionary in w.events():
+			e["tick"] = w.tick
+			ev.append(e)
+	return ev
+
+
+func test_eight_tricks_by_direction() -> bool:
+	# D-7: 方向 4 つ × 回す(F)で回し技 4、方向 4 つ × つかむ(G)でつかみ技 4
+	var want := {"LF": "kickflip", "RF": "heelflip", "UF": "pop_shove_it", "DF": "impossible",
+		"LG": "tailgrab", "RG": "nosegrab", "UG": "indy", "DG": "melon"}
+	for keys: String in want:
+		var ev := air_trick(keys, "", 60)
+		var st := of_type(ev, "trick_start")
+		eq(st.size(), 1, "%s で技が 1 つ始まる" % keys)
+		if st.size() == 1:
+			eq(st[0]["name"], want[keys], "%s の技" % keys)
+		var en := of_type(ev, "trick_end")
+		eq(en.size(), 1, "%s の技が終わる" % keys)
+	eq(of_type(air_trick("F", "", 60), "trick_start").size(), 0, "方向なしの回すは技にならない")
+	eq(of_type(air_trick("G", "", 60), "trick_start").size(), 0, "方向なしのつかむは技にならない")
+	return true
+
+
+func test_flip_tricks_last_40_ticks() -> bool:
+	for keys: String in ["UF", "DF"]:
+		var en := of_type(air_trick(keys, "", 60), "trick_end")
+		eq(int(en[0]["tick"]), 40, "%s は ticks(40)で終わる" % keys)
+	eq(int(of_type(air_trick("DF", "", 60), "trick_end")[0]["points"]), 250, "インポッシブルの点")
+	return true
+
+
+func test_grab_hold_longer_more_points() -> bool:
+	# つかみ技: 押している間つかみ続け、ticks_min を超えた分だけ points_per_sec で点が増える(D-7)
+	var short := of_type(air_trick("UG", "", 60), "trick_end")
+	eq(int(short[0]["tick"]), 20, "すぐ離しても ticks_min(20)までは動きの途中")
+	eq(int(short[0]["points"]), 150, "ticks_min だけなら points")
+	var long := of_type(air_trick("UG", "G", 200), "trick_end")
+	eq(long.size(), 0, "押している間は終わらない")
+	var w := flat()
+	put_in_air(w, Vector2(1000, -20000), Vector2.ZERO, 0.0)
+	w.step(k("UG"))
+	for i in 138:
+		w.step(k("G"))
+	w.step(k(""))  # 離した tick も数える(つかんだ長さ 140 tick)
+	var en := of_type(w.events(), "trick_end")
+	eq(en.size(), 1, "離したら終わる")
+	eq(int(en[0]["points"]), 150 + 120, "140 tick つかむと 150 + 120 × (140 - 20) / 120 秒")
+	return true
+
+
+func test_grab_landing_bails_and_spin_after_min() -> bool:
+	var w := flat()
+	put_in_air(w, Vector2(1000, 560), Vector2(200, 0), 0.0)
+	var ev := run_until(w, k("UG"), "bail", 200)
+	eq(of_type(ev, "bail").size(), 1, "つかんだまま着くと転ぶ(技の動きの途中。D-3)")
+	w = flat()
+	put_in_air(w, Vector2(1000, -20000), Vector2.ZERO, 0.0)
+	w.step(k("UG"))
+	for i in 18:
+		w.step(k("LG"))
+	eq(w.skater.angle, 0.0, "ticks_min の間は回らない")
+	for i in 10:
+		w.step(k("LG"))
+	ok(w.skater.angle < 0.0, "ticks_min を過ぎれば、つかんだまま回れる: %.2f" % w.skater.angle)
 	return true

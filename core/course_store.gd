@@ -1,11 +1,19 @@
 # コース(data/courses/<id>.json、§9.4)と技の一覧(data/tricks.json、§9.7)の読み込みと検査。検査で落ちた物は理由を返して使わない(§10)。
-# Phase 1 の検査は地面・出発点・区間の始まり(sections)だけ(手すり・ステッカー 5 枚・お題の参照は Phase 2)。地面は「x の順・隣の線は同じ x で始まる・縦の区間なし」。
+# 地面は「x の順・隣の線は同じ x で始まる・縦の区間なし」。手すりは x の順で地面より上。ステッカーは 5 枚、お題は 2 つで参照先がある、点の 3 段は小さい順。
 extends RefCounted
+
+const Ground := preload("res://core/ground.gd")
+const STICKERS := 5  # ステッカーの数(§9.4)
+const TASKS := 2  # お題の数(§3)
+const TASK_KINDS := ["grind_full", "combo_count"]
 
 const DIR := "res://data/courses"
 const TRICKS_PATH := "res://data/tricks.json"
 const KINDS := ["flip", "grab", "grind", "manual", "spin"]
-const DIRS := ["left", "right", "up", "down", "front", "back"]
+const DIRS := {  # 技の種類ごとに使える方向。none は方向なし(手すりで上下を押さずに乗った時)
+	"flip": ["left", "right", "up", "down"], "grab": ["left", "right", "up", "down"],
+	"grind": ["none", "up", "down"], "manual": ["up", "down"], "spin": ["front", "back"],
+}
 
 
 static func list_ids() -> Array:
@@ -54,6 +62,8 @@ static func validate_course(c: Dictionary) -> Array:
 		e.append("version が 1 でない")
 	if typeof(c.get("id")) != TYPE_STRING:
 		e.append("id が無い")
+	if not _is_num(c.get("time_seconds")) or float(c["time_seconds"]) < 0.0 or float(c["time_seconds"]) != floorf(float(c["time_seconds"])):
+		e.append("time_seconds が 0 以上の整数でない(0 は制限時間なし。練習の公園)")
 	var g: Variant = c.get("ground")
 	if typeof(g) != TYPE_ARRAY or g.is_empty():
 		e.append("ground が無い")
@@ -78,6 +88,8 @@ static func validate_course(c: Dictionary) -> Array:
 		var st: Array = c["start"]
 		if float(st[0]) <= x0 or float(st[0]) >= x1:
 			e.append("start がコースの外")
+	if e.is_empty():
+		e.append_array(_validate_parts(c))
 	var secs: Variant = c.get("sections", [])
 	if typeof(secs) != TYPE_ARRAY or not secs.all(_is_num):
 		e.append("sections が数の列でない")
@@ -85,6 +97,71 @@ static func validate_course(c: Dictionary) -> Array:
 		for i in secs.size():
 			if float(secs[i]) <= float(g[0][0][0]) or float(secs[i]) >= float(g[-1][-1][0]) or (i > 0 and float(secs[i]) <= float(secs[i - 1])):
 				e.append("sections[%d] がコースの外か、x の順でない" % i)
+	return e
+
+
+## 手すり・ステッカー・目標(地面が正しい時だけ呼ぶ)。
+static func _validate_parts(c: Dictionary) -> Array:
+	var e: Array = []
+	var gr := Ground.new(c["ground"])
+	var rail_ids := {}
+	var rails: Variant = c.get("rails", [])
+	if typeof(rails) != TYPE_ARRAY:
+		return ["rails が列でない"]
+	for i in rails.size():
+		var r: Variant = rails[i]
+		if typeof(r) != TYPE_DICTIONARY or typeof(r.get("id")) != TYPE_STRING or rail_ids.has(r["id"]):
+			e.append("rails[%d] の id が無いか重なっている" % i)
+			continue
+		rail_ids[r["id"]] = true
+		var pts: Variant = r.get("points")
+		if typeof(pts) != TYPE_ARRAY or pts.size() < 2 or not pts.all(_is_point):
+			e.append("手すり %s の points が 2 点以上の [x, y] の列でない" % r["id"])
+			continue
+		for k in pts.size():
+			if k > 0 and float(pts[k][0]) <= float(pts[k - 1][0]):
+				e.append("手すり %s の点 %d が x の順でない" % [r["id"], k])
+			var sf := gr.surface(float(pts[k][0]))
+			if sf.is_empty() or float(pts[k][1]) >= float(sf["y"]):
+				e.append("手すり %s の点 %d が地面より上でない" % [r["id"], k])
+	var st: Variant = c.get("stickers")
+	if typeof(st) != TYPE_ARRAY or st.size() != STICKERS:
+		e.append("stickers が %d 枚でない" % STICKERS)
+	else:
+		var ids := {}
+		for s: Variant in st:
+			if typeof(s) != TYPE_DICTIONARY or not _is_num(s.get("id")) or ids.has(int(s["id"])) or not _is_point(s.get("pos")):
+				e.append("ステッカーの id か pos が無いか、id が重なっている: %s" % [s])
+				continue
+			ids[int(s["id"])] = true
+			if gr.surface(float(s["pos"][0])).is_empty():
+				e.append("ステッカー %d がコースの外" % int(s["id"]))
+	var g: Variant = c.get("goals")
+	if typeof(g) != TYPE_DICTIONARY:
+		e.append("goals が無い")
+		return e
+	var sc: Variant = g.get("scores")
+	if typeof(sc) != TYPE_ARRAY or sc.size() != 3 or not sc.all(_is_num) or not (0 < int(sc[0]) and int(sc[0]) < int(sc[1]) and int(sc[1]) < int(sc[2])):
+		e.append("goals.scores が 正の数 3 つの小さい順でない")
+	var tasks: Variant = g.get("tasks")
+	if typeof(tasks) != TYPE_ARRAY or tasks.size() != TASKS:
+		e.append("goals.tasks が %d つでない" % TASKS)
+		return e
+	var tids := {}
+	for t: Variant in tasks:
+		if typeof(t) != TYPE_DICTIONARY or typeof(t.get("id")) != TYPE_STRING or tids.has(t["id"]) or t["id"] in ["score1", "score2", "score3", "stickers"]:
+			e.append("お題の id が無いか重なっている: %s" % [t])
+			continue
+		tids[t["id"]] = true
+		match t.get("kind"):
+			"grind_full":
+				if not rail_ids.has(t.get("rail")):
+					e.append("お題 %s の手すり %s が無い" % [t["id"], t.get("rail")])
+			"combo_count":
+				if not _is_num(t.get("count")) or int(t["count"]) < 2:
+					e.append("お題 %s の count が 2 以上の数でない" % t["id"])
+			_:
+				e.append("お題 %s の kind が知らない物: %s" % [t["id"], t.get("kind")])
 	return e
 
 
@@ -105,10 +182,11 @@ static func validate_tricks(doc: Dictionary) -> Array:
 		if n.is_empty() or names.has(n):
 			e.append("名前が無いか重なっている: %s" % n)
 		names[n] = true
-		if not t.get("kind") in KINDS:
-			e.append("%s の kind が知らない物: %s" % [n, t.get("kind")])
-		if not t.get("dir") in DIRS:
-			e.append("%s の dir が知らない物: %s" % [n, t.get("dir")])
+		var kind: Variant = t.get("kind")
+		if not kind in KINDS:
+			e.append("%s の kind が知らない物: %s" % [n, kind])
+		elif not t.get("dir") in DIRS[kind]:
+			e.append("%s の dir がこの kind で使えない: %s" % [n, t.get("dir")])
 		var slot := "%s/%s" % [t.get("kind"), t.get("dir")]
 		if slots.has(slot):
 			e.append("%s: 同じ種類と方向の技が 2 つ(%s)" % [n, slot])
@@ -117,6 +195,10 @@ static func validate_tricks(doc: Dictionary) -> Array:
 			e.append("%s の label が無い" % n)
 		if not _is_num(t.get("points")) or int(t["points"]) <= 0:
 			e.append("%s の points が正の数でない" % n)
-		if t.get("kind") == "flip" and (not _is_num(t.get("ticks")) or int(t["ticks"]) <= 0):
+		if kind == "flip" and (not _is_num(t.get("ticks")) or int(t["ticks"]) <= 0):
 			e.append("%s の ticks が正の数でない" % n)
+		if kind == "grab" and (not _is_num(t.get("ticks_min")) or int(t["ticks_min"]) <= 0):
+			e.append("%s の ticks_min が正の数でない" % n)
+		if kind in ["grab", "grind", "manual"] and (not _is_num(t.get("points_per_sec")) or float(t["points_per_sec"]) < 0.0):
+			e.append("%s の points_per_sec が 0 以上の数でない" % n)
 	return e

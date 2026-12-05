@@ -1,6 +1,7 @@
-# 滑る人と板の形・骨・動き(乗る・押す・しゃがむ・跳ぶ・空中・キックフリップ・ヒールフリップ・転ぶ)。render.py が build(kit) を呼ぶ。右(+X)へ滑る。左向きは Godot の flip_h。
+# 滑る人と板の形・骨・動き(乗る・押す・しゃがむ・跳ぶ・空中・回し技 4・つかみ技 4・手すり 3・マニュアル 2・転ぶ)。render.py が build(kit) を呼ぶ。
+# 右(+X)へ滑る。左向きは Godot の flip_h。Phase 2 で足した技の動きは形だけ(作り込みは Phase 4)。
 # 人と板は 1 枚のシートに描く(板は骨でなく空の物の子。長い軸で回す)。人は体をカメラへ向け、足は板の上で前後に開く。
-# 跳ぶ高さと空中の角度は core が決めるので、絵は板からの相対の姿勢だけ(転ぶ時だけ板が人から離れる)。
+# 跳ぶ高さと空中の角度は core が決めるので、絵は板からの相対の姿勢だけ(転ぶ・回し技の時は板が人から離れる)。
 import math
 
 import bpy
@@ -45,6 +46,37 @@ def ik(hip, ankle, knee_dir):
     kx, kz = hip[0] + L1 * math.sin(thigh), hip[1] - L1 * math.cos(thigh)
     shin = math.atan2(ankle[0] - kx, -(ankle[1] - kz))
     return math.degrees(thigh), math.degrees(shin - thigh), math.degrees(shin)
+
+
+ARM_UP, ARM_LO = 0.27, 0.27  # 肩から肘・肘から手の中心
+SHOULDER = (0.24, HIP_Z + 0.45)  # 前の肩(後ろは x が逆)
+SPINE_HEAD = (0.0, HIP_Z + 0.1)
+
+
+def reach(side, hand, hips, spine):
+    """手の中心を hand (x, z) に置く腕の角度 (腕, 肘)。side: "f" か "b"。腕は背中の子なので、背中の傾き spine を引いて返す。"""
+    sx = 1 if side == "f" else -1
+    s = math.radians(spine)
+    vx, vz = SHOULDER[0] * sx - SPINE_HEAD[0], SHOULDER[1] - SPINE_HEAD[1]
+    shx = SPINE_HEAD[0] + hips[0] + vx * math.cos(s) + vz * math.sin(s)
+    shz = SPINE_HEAD[1] + hips[1] - vx * math.sin(s) + vz * math.cos(s)
+    dx, dz = hand[0] - shx, hand[1] - shz
+    dist = min(math.hypot(dx, dz), ARM_UP + ARM_LO - 1e-4)
+    phi = math.atan2(dx, -dz)
+    alpha = math.acos(max(-1.0, min(1.0, (ARM_UP * ARM_UP + dist * dist - ARM_LO * ARM_LO) / (2 * ARM_UP * dist))))
+    upper = phi - alpha  # 肘は後ろへ曲げる(前腕が前へ振れる)
+    ex, ez = shx + ARM_UP * math.sin(upper), shz - ARM_UP * math.cos(upper)
+    lower = math.atan2(hand[0] - ex, -(hand[1] - ez))
+    # 下向きの骨は、親(背中)が前へ傾くと後ろへ振れる → 背中の分を足し戻す
+    return math.degrees(upper) + spine, math.degrees(lower - upper)
+
+
+def deck_point(lx, board, depth=0.0):
+    """板の表の上、長さ方向 lx の点 (x, z)。depth は表から上へのずれ。"""
+    up, pitch = board[0], board[1]
+    p = math.radians(pitch)
+    cz = BOARD_Z + up
+    return (lx * math.cos(p) - (DECK_TOP + depth) * math.sin(p), cz + lx * math.sin(p) + (DECK_TOP + depth) * math.cos(p))
 
 
 def on_deck(lx, board):
@@ -115,9 +147,10 @@ class Skater:
         return root
 
     def pose(self, frame, hips=(0.0, 0.0), spine=0, head=0, arms=(60, 10, -60, -10), front=None, back=None, board=(0, 0, 0),
-             knees=(1, -1), tilt=(0, 0), board_x=0.0):
+             knees=(1, -1), tilt=(0, 0), board_x=0.0, yaw=0.0):
         """1 コマの姿勢。front・back は足首の位置 (x, z)。数値なら板の上のその lx に置く。arms = (前の腕, 前の肘, 後ろの腕, 後ろの肘)。
-        knees: 膝の向き(前の足・後ろの足。+1 で前)。tilt: 靴の傾きの足し(度)。board_x: 板を前へずらす(m。転ぶ時だけ使う)。"""
+        knees: 膝の向き(前の足・後ろの足。+1 で前)。tilt: 靴の傾きの足し(度)。board_x: 板を前へずらす(m。転ぶ時だけ使う)。
+        yaw: 板の縦の軸の回り(度。ポップショービット)。"""
         angles = {"spine": spine, "head": head, "arm_f": arms[0], "fore_f": arms[1], "arm_b": arms[2], "fore_b": arms[3]}
         for side, foot, sx, knee, tl in (("f", front, 1, knees[0], tilt[0]), ("b", back, -1, knees[1], tilt[1])):
             on_board = not isinstance(foot, tuple)
@@ -129,15 +162,19 @@ class Skater:
         self.rig.pose(frame, angles, offset=hips)
         up, pitch, roll = board
         self.board.location = (board_x, 0, BOARD_Z + up)
-        self.board.rotation_euler = (math.radians(roll), math.radians(-pitch), 0)
+        self.board.rotation_euler = (math.radians(roll), math.radians(-pitch), math.radians(yaw))
         self.board.keyframe_insert("location", frame=frame)
         self.board.keyframe_insert("rotation_euler", frame=frame)
 
-    def linear_roll(self):
-        """板の長い軸の回り(rotation_euler の X)だけは一定の速さで回す(既定のなめらかな補間だと途中で止まって見える)。"""
+    def linear_roll(self, spans=()):
+        """板の長い軸の回り(rotation_euler の X)は一定の速さで回す(既定のなめらかな補間だと途中で止まって見える)。
+        spans = [(軸の番号, 始まり, 終わり)]: その軸のその範囲のキーも一定の速さにする(縦の軸・短い軸で回す技)。"""
         for fc in self.board.animation_data.action.fcurves:
-            if fc.data_path == "rotation_euler" and fc.array_index == 0:
-                for kp in fc.keyframe_points:
+            if fc.data_path != "rotation_euler":
+                continue
+            for kp in fc.keyframe_points:
+                f = kp.co[0]
+                if fc.array_index == 0 or any(fc.array_index == ax and a <= f < b for ax, a, b in spans):
                     kp.interpolation = "LINEAR"
 
     def freeze(self):
@@ -219,7 +256,60 @@ def build(kit):
     pose(127, hips=(-0.3, -0.5), spine=25, head=-5, arms=(30, 40, -30, -20), front=(0.0, g), back=(-0.2, g), knees=(1, 1), board=(0, 0, 0), board_x=0.5)
     pose(129, hips=(0.0, -0.2), spine=15, arms=(60, 15, -60, -15), front=0.12, back=(-0.46, g + 0.06), board=(0, 0, 0))
     pose(131, hips=(0.04, -0.05), spine=8, arms=(45, 15, -55, -10), front=0.12, back=-0.22)
-    sk.linear_roll()
+    sk.freeze()  # Phase 1 までの動きは、下の Phase 2 の動きを足しても 1 コマも変わらない
+
+    # --- Phase 2 の技(形だけ。作り込みは Phase 4)
+    air_arms = (120, 25, -118, -25)
+    # ポップショービット(141〜148、24fps で 8 コマ = 40 tick): 後ろの足で板を払い、板が縦の軸で半回転(yaw 0 → 180)、両足を上げて待ち 147 で受ける
+    up = 0.3
+    for i, yw in enumerate((0, 30, 60, 90, 120, 150, 180)):
+        f = 141 + i
+        feet_up = 0.0 < yw < 180
+        fr = (0.24, BOARD_Z + up) if feet_up else 0.2
+        bk = (-0.24, BOARD_Z + up - 0.04) if feet_up else -0.24
+        pose(f, hips=(0.0, -0.24 if feet_up else -0.3), spine=11, arms=air_arms, front=fr, back=bk, board=(0, 0, 0), yaw=yw)
+    pose(148, hips=(0.0, -0.26), spine=9, arms=(100, 20, -100, -20), front=0.2, back=-0.24, board=(0, 0, 0), yaw=180)
+
+    # インポッシブル(151〜158、8 コマ = 40 tick): 板が後ろの足の回りを縦に 1 回転(pitch 0 → 360)。足を高く上げて待ち 157 で受ける
+    for i, pt in enumerate((0, 60, 120, 180, 240, 300, 360)):
+        f = 151 + i
+        mid = 0 < pt < 360
+        fr = (0.3, BOARD_Z + 0.52) if mid else 0.2
+        bk = (-0.3, BOARD_Z + 0.46) if mid else -0.24
+        pose(f, hips=(0.0, -0.2 if mid else -0.3), spine=8, arms=(130, 25, -128, -25), front=fr, back=bk,
+             board=(0.22 if mid else 0.0, pt, 0))
+    pose(158, hips=(0.0, -0.26), spine=9, arms=(100, 20, -100, -20), front=0.2, back=-0.24, board=(0, 360, 0))
+
+    # つかみ技(5 コマ、24fps): 4 コマで手を板へ伸ばし(= ticks_min 20 tick)、5 コマ目でつかんだまま止める
+    def grab(start, side, lx, board, hips, spine, other):
+        """side の手で板の lx をつかむ。board = (上へ, 前の上がり)。other = 空いた腕の (腕, 肘)。空中の構えから t で混ぜる。"""
+        mine, rest = (air_arms[:2], air_arms[2:]) if side == "f" else (air_arms[2:], air_arms[:2])
+        for i, t in enumerate((0.0, 0.35, 0.7, 1.0, 1.0)):
+            hp = (hips[0] * t, -0.3 + (hips[1] + 0.3) * t)
+            sp = 11 + (spine - 11) * t
+            bd = (board[0] * t, board[1] * t, 0)
+            a, e = reach(side, deck_point(lx, bd, 0.04), hp, sp)
+            hand = (mine[0] + (a - mine[0]) * t, mine[1] + (e - mine[1]) * t)
+            free = (rest[0] + (other[0] - rest[0]) * t, rest[1] + (other[1] - rest[1]) * t)
+            pose(start + i, hips=hp, spine=sp, arms=(*hand, *free) if side == "f" else (*free, *hand), front=0.2, back=-0.24, board=bd)
+
+    grab(161, "b", 0.02, (0.22, 4), (0.02, -0.42), 34, (95, 20))  # インディー: 後ろの手で板の真ん中
+    grab(171, "f", -0.02, (0.22, -4), (-0.02, -0.42), 34, (-110, -20))  # メロン: 前の手で板の真ん中
+    grab(181, "f", 0.4, (0.24, 18), (0.04, -0.4), 30, (-120, -20))  # ノーズグラブ: 前の手で板の前
+    grab(191, "b", -0.4, (0.24, -18), (-0.04, -0.4), 30, (120, 20))  # テールグラブ: 後ろの手で板の後ろ
+
+    # 手すり・マニュアル(2 コマで繰り返す。12fps): 腕を広げて釣り合いを取る。足元の点 = 手すりに当たる車輪の下
+    def ride(start, board, hips, spine):
+        pose(start, hips=hips, spine=spine, arms=(80, 10, -80, -10), front=0.14, back=-0.22, board=board)
+        pose(start + 2, hips=(hips[0], hips[1] - 0.03), spine=spine + 2, arms=(88, 15, -72, -8), front=0.14, back=-0.22, board=board)
+        pose(start + 4, hips=hips, spine=spine, arms=(80, 10, -80, -10), front=0.14, back=-0.22, board=board)
+
+    ride(201, (0.0, 0, 0), (0.0, -0.14), 8)  # フィフティフィフティ: 板は平ら
+    ride(211, (0.035, -8, 0), (0.07, -0.14), 16)  # ノーズグラインド: 前の車輪だけ
+    ride(221, (0.035, 8, 0), (-0.06, -0.12), 2)  # ファイブオー: 後ろの車輪だけ
+    ride(231, (0.055, 12, 0), (-0.07, -0.1), 0)  # マニュアル: 後輪だけ(前を上げる)
+    ride(241, (0.055, -12, 0), (0.08, -0.12), 18)  # ノーズマニュアル: 前輪だけ
+    sk.linear_roll([(2, 141, 148), (1, 151, 158)])
 
     return {
         "size_px": (256, 288),
@@ -234,5 +324,16 @@ def build(kit):
             "air": {"start": 95, "end": 98, "step": 2, "loop": True, "marks": {}},
             "heelflip": {"start": 101, "end": 108, "step": 1, "loop": False, "marks": {"flick": 101, "catch": 107}},
             "bail": {"start": 121, "end": 132, "step": 2, "loop": False, "marks": {}},
+            "pop_shove_it": {"start": 141, "end": 148, "step": 1, "loop": False, "marks": {"flick": 141, "catch": 147}},
+            "impossible": {"start": 151, "end": 158, "step": 1, "loop": False, "marks": {"flick": 151, "catch": 157}},
+            "indy": {"start": 161, "end": 165, "step": 1, "loop": False, "marks": {"grab": 164}},
+            "melon": {"start": 171, "end": 175, "step": 1, "loop": False, "marks": {"grab": 174}},
+            "nosegrab": {"start": 181, "end": 185, "step": 1, "loop": False, "marks": {"grab": 184}},
+            "tailgrab": {"start": 191, "end": 195, "step": 1, "loop": False, "marks": {"grab": 194}},
+            "fifty_fifty": {"start": 201, "end": 204, "step": 2, "loop": True, "marks": {}},
+            "nosegrind": {"start": 211, "end": 214, "step": 2, "loop": True, "marks": {}},
+            "five_o": {"start": 221, "end": 224, "step": 2, "loop": True, "marks": {}},
+            "manual": {"start": 231, "end": 234, "step": 2, "loop": True, "marks": {}},
+            "nose_manual": {"start": 241, "end": 244, "step": 2, "loop": True, "marks": {}},
         },
     }

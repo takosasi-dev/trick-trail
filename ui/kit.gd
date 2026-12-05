@@ -26,6 +26,11 @@ const C_DIM := Color("#B8AFC9")
 const C_LINE := Color("#1A1420")
 const C_BANK := Color("#F4D23C")
 const C_BAIL := Color("#E8553D")
+const C_RAIL := Color("#D9DEE6")
+const C_RAIL_POST := Color("#7D8594")
+const C_STICKER := Color("#F05A9B")
+const C_REPEAT := Color("#8F879E")  # くり返しで減った技(FR-10)
+const C_BALANCE_OK := Color("#6CCB7A")
 
 
 static func color(key: String) -> Color:
