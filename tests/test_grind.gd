@@ -153,6 +153,26 @@ func test_manual_on_landing_does_not_bank() -> bool:
 	return true
 
 
+## Phase 3 の決定: マニュアルに入った tick の上下は針に効かせない(針の倒れる向きは乱数で決まる)。次の tick からは効く。
+func test_manual_entry_tick_ignores_up_down() -> bool:
+	for keys: String in ["U", "D"]:
+		var w := railed()
+		put_in_air(w, Vector2(500, 300), Vector2(300, -400))
+		var entry_b := INF
+		for i in 200:
+			w.step(Replay.input_of(keys))
+			if w.skater.state == "manual":
+				entry_b = w.bal.b
+				break
+		ok(entry_b != INF, "%s を押したまま着いてマニュアル" % keys)
+		var want: float = w.bal._start_sign * B.BALANCE_DRIFT_BASE * B.DT
+		ok(is_equal_approx(entry_b, want), "入った tick は乱数の向きだけ: b=%f want=%f" % [entry_b, want])
+		var b1 := w.bal.b
+		w.step(Replay.input_of(keys))
+		ok((w.bal.b - b1) * (1 if keys == "D" else -1) > 0.0, "次の tick から %s が効く" % keys)
+	return true
+
+
 func test_manual_from_ground_and_no_push() -> bool:
 	var w := railed()
 	w.skater.v = 300.0

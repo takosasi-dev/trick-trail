@@ -1,4 +1,4 @@
-# 1 走りの全状態と step()(§9.2): 地面・滑る人・技・手すりとマニュアルの釣り合い・連鎖・確定した点・ヒットストップ・目標。core は ui を知らない。
+# 1 走りの全状態と step()(§9.2): 地面・滑る人・技・手すりとマニュアルの釣り合い・連鎖・確定した点・ヒットストップ・目標・残り時間と走りの終わり。
 # 滑る・跳ぶ・着地は skater.gd、技は tricks.gd、釣り合いは grind.gd、点は combo.gd、目標と評価は goals.gd。ここはそれをつないで events(§9.3)にする。
 # 同じコース・同じ種・同じ入力の列なら snapshot は毎回同じ(INV-1)。ボタンの「押した」は前の tick と比べ、止めの間の回すは方向ごと貯める。
 extends RefCounted
@@ -25,6 +25,11 @@ var bal := Grind.new()
 var goals: Goals
 var ride := {}  # 手すり・マニュアルの技 {def, state, ticks}(乗っている間)
 var score := 0  # 確定した点の合計
+var time_left := -1  # 残りの tick(制限時間なしのコースは -1。FR-11)
+var best_chain := {}  # 確定した中で一番長い連鎖 {tricks: [名前], count, points}(FR-14。技の数が多い方、同じなら点が多い方)
+var _ending := false  # 時間切れ(か練習の公園で「終える」): 連鎖の終わりを待っている(FR-11・§10)
+var _end_wait := 0
+var _ended := false
 var _events: Array = []
 var _prev_flip := false
 var _prev_grab := false
@@ -40,10 +45,20 @@ func _init(course_doc: Dictionary, seed_value: int) -> void:
 	skater = Skater.new(ground, Vector2(course["start"][0], course["start"][1]))
 	tricks = Tricks.new(CourseStore.load_tricks()["tricks"])
 	goals = Goals.new(course)
+	if int(course.get("time_seconds", 0)) > 0:
+		time_left = int(course["time_seconds"]) * B.TICK_HZ
 
 
+## playing: 走っている。ending: 時間切れで、今の連鎖の終わり(着地か転ぶ)を待っている。ended: 走りが終わった(run_end を出した)。
 func state() -> String:
-	return "playing"  # 制限時間と走りの終わり(FR-11)は Phase 3(練習の公園 1-1 は制限時間なし)
+	if _ended:
+		return "ended"
+	return "ending" if _ending else "playing"
+
+
+## 走りを終える(練習の公園は制限時間が無いので、一時停止から終える)。時間切れと同じく今の連鎖の終わりを待つ。
+func finish() -> void:
+	_ending = true
 
 
 func events() -> Array:
@@ -54,9 +69,11 @@ func events() -> Array:
 
 ## input = {x: -1|0|1, y: -1|0|1(上が -1), ollie, flip, grab, grind, push, restart}(押しているか。grab・grind・restart は無くてよい)。
 func step(input: Dictionary) -> void:
+	if _ended:
+		return
 	tick += 1
 	var restart_now := bool(input.get("restart", false))
-	if restart_now and not _prev_restart:  # 区間のやり直し(仕様書に無い。Phase 2 の決定で残す)
+	if restart_now and not _prev_restart and not _ending:  # 区間のやり直し(仕様書に無い。Phase 2 の決定で残す)
 		_prev_restart = true
 		_restart()
 		return
@@ -73,6 +90,15 @@ func step(input: Dictionary) -> void:
 		if pressed and _latched_flip == null:
 			_latched_flip = [int(input["x"]), int(input["y"])]
 		return
+	if time_left > 0:  # 時間は止めの間は進まない。転んでいる間は進む(D-8)
+		time_left -= 1
+		if time_left == 0:
+			_ending = true
+	if _ending:  # 終わる時に空中・手すり・マニュアルなら、着くか転ぶまで待つ(FR-11・§10。最大 END_WAIT_TICKS)
+		if skater.state == "ground" or skater.state == "bail" or _end_wait >= B.END_WAIT_TICKS:
+			_end_run()
+			return
+		_end_wait += 1
 	var flip_dir: Array = [int(input["x"]), int(input["y"])]
 	if _latched_flip != null:
 		pressed = true
@@ -156,7 +182,8 @@ func _ride_step(y: int) -> void:
 		_end_ride()
 		return
 	ride["ticks"] += 1
-	if bal.step(y):
+	# マニュアルに入った tick の上下は針に効かせない(入る時の上下で針の倒れる向きが決まらないように。Phase 3 の決定)
+	if bal.step(0 if ride["state"] == "manual" and ride["ticks"] == 1 else y):
 		var out: Array = []
 		skater.fall(out)
 		for h: Dictionary in out:
@@ -194,8 +221,28 @@ func _bank() -> void:
 	score += points
 	_events.append({"type": "combo_bank", "total": combo.total, "count": n, "points": points})
 	hitstop_left = B.HITSTOP_BIG_BANK if n >= B.BIG_BANK_COUNT else B.HITSTOP_BANK
+	if best_chain.is_empty() or n > int(best_chain["count"]) or (n == int(best_chain["count"]) and points > int(best_chain["points"])):
+		best_chain = {"tricks": combo.tricks.map(func(t: Dictionary) -> String: return t["name"]), "count": n, "points": points}
 	combo.clear()
 	_events.append_array(goals.banked(score, n))
+
+
+## 走りの終わり(§9.3 の run_end)。待ちの上限で終わった時、着いていない連鎖は点にしない(INV-3 と同じ考え)。
+func _end_run() -> void:
+	_ended = true
+	combo.clear()
+	ride = {}
+	bal.stop()
+	tricks.cancel()
+	_events.append({"type": "run_end", "score": score, "rank": goals.rank(score)})
+
+
+## 結果の画面と保存に渡す物(FR-14): 点・評価・一番長い連鎖・目標の達成(拾ったステッカーの id・済んだお題の id)。
+func result() -> Dictionary:
+	return {"score": score, "rank": goals.rank(score), "best_chain": best_chain.duplicate(true), "tiers": goals.tiers,
+		"stickers": goals.stickers.filter(func(s: Dictionary) -> bool: return s["got"]).map(func(s: Dictionary) -> int: return s["id"]),
+		"tasks": goals.tasks.filter(func(t: Dictionary) -> bool: return t["done"]).map(func(t: Dictionary) -> String: return t["id"]),
+		"ticks": tick}
 
 
 static func _xy(v: Vector2) -> Array:
@@ -228,7 +275,8 @@ func snapshot() -> Dictionary:
 			"trick": trick, "facing": sk.facing, "charge": sk.charge, "popped": sk.popped, "air_ticks": sk.air_ticks},
 		"balance": {"value": bal.b, "active": bal.active},
 		"combo": combo.snapshot(),
-		"time_left_ticks": null,  # 練習の公園は制限時間なし。制限時間は Phase 3
+		"time_left_ticks": null if time_left < 0 else time_left,  # 練習の公園は制限時間なし(null)
+		"state": state(),
 		"stickers": goals.stickers.map(func(s: Dictionary) -> Dictionary: return {"id": s["id"], "pos": _xy(s["pos"]), "got": s["got"]}),
 		"goals": goals.snapshot(score),
 	}

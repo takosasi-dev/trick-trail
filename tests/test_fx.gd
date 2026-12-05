@@ -27,7 +27,7 @@ static func feed(fx: Fx) -> Dictionary:
 
 func test_shake_zero_never_moves_camera() -> bool:
 	var fx := Fx.new()
-	fx.shake_scale = float(B.SHAKE_LEVELS["0"])
+	fx.shake_scale = float(B.SHAKE_LEVELS["off"])
 	var r := feed(fx)
 	ok(r["offsets"].size() > 1000, "フレームが流れた")
 	eq(r["offsets"].filter(func(o: Vector2) -> bool: return o != Vector2.ZERO).size(), 0, "揺れ 0 でずれたフレームの数")
@@ -84,21 +84,18 @@ func test_sfx_same_sound_not_doubled_in_frame() -> bool:
 	return true
 
 
-func test_main_scene_plays_replay_headless() -> bool:
-	# 画面を窓なしで組み、記録の入力を流して絵を動かす所まで(_process を手で回す。描く所は devsmoke と exe の smoke が見る)
-	var main: Node2D = (load("res://ui/main.tscn") as PackedScene).instantiate()
-	main.smoke = false
-	(Engine.get_main_loop() as SceneTree).root.add_child(main)
-	ok(main.world != null and main.course_error == "", "1-1 を読めた")
+func test_run_view_plays_replay_headless() -> bool:
+	# 走りの画面を窓なしで組み、記録の入力を流して絵を動かす所まで(_process を手で回す。描く所は devsmoke と exe の smoke が見る)
+	var v: Node2D = (load("res://ui/run_view.gd") as GDScript).new()
+	v.course_data = load("res://core/course_store.gd").load_course("1-1")["course"]
 	var rec: Dictionary = TestWorld.play("1-1")["rec"]
-	var inputs: Array = load("res://core/replay.gd").expand(rec["inputs"])
-	main.smoke = true
-	main._smoke_inputs = inputs
+	v.feed = load("res://core/replay.gd").expand(rec["inputs"])
+	(Engine.get_main_loop() as SceneTree).root.add_child(v)
 	var frames := 0
-	while main._smoke_pos < inputs.size() - B.MAX_STEPS_PER_FRAME and frames < 2000:
-		main._process(1.0 / 60.0)
+	while not v.feed_done() and frames < 3000:
+		v._process(1.0 / 60.0)
 		frames += 1
-	eq(main.world.score, int(rec["expect"]["score"]), "画面の中で回した走りの点")
-	ok(main.actor.frames_seen > 0, "絵のコマが動いた")
-	main.free()
+	eq(v.world.score, int(rec["expect"]["score"]), "画面の中で回した走りの点")
+	ok(v.actor.frames_seen > 0, "絵のコマが動いた")
+	v.free()
 	return true

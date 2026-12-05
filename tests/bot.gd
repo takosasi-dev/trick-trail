@@ -1,7 +1,7 @@
 # 自動で遊ぶ bot(テストと記録づくりの道具)。コースの x ごとの予定(しゃがむ長さ・空中でする事)に従い、空中では着く所の地面の角度へ板を合わせる。
 # テストの道具なので world の中(skater・ground・bal・tricks)を読んで入力を決めてよい。出すのは §9.1 の入力の辞書(core/replay.gd と同じ形)。
 # 予定の do: none・技の名前を + でつないだ列(回し技・つかみ技を順に。つかみは hold tick 握る)・front_spin(1 回転を越えてから合わせる)・
-# bail(回し技を入れ、右を hold tick 押して、わざと転ぶ)・grind(手すりのボタンを押して乗り、針を保つ)。then: "manual" なら上を押したまま着く。
+# bail(回し技を入れ、右を hold tick 押して、わざと転ぶ)・grind(手すりに乗り針を保つ。y で乗る時の上下)。then: manual は上・nose_manual は下を押して着く。
 extends RefCounted
 
 const B := preload("res://core/balance.gd")
@@ -18,10 +18,12 @@ var _charging := -1
 var _seq := 0  # 技の列の何番目まで出したか
 var _grab_left := 0
 var tol := 2.0  # 合わせる時の角度の遊び(度)
+var shuttle := false  # 予定を終えた後、進む向きへ押し続ける(端の坂で戻ったらその向きへ。制限時間のあるコースの残り時間)
 
 
-func _init(p: Array) -> void:
+func _init(p: Array, shuttle_after: bool = false) -> void:
 	plan = p
+	shuttle = shuttle_after
 
 
 func done() -> bool:
@@ -60,6 +62,10 @@ func next_input(w: Variant) -> Dictionary:
 				return inp
 			if sk.state == "manual":
 				return inp
+			if shuttle and idx >= plan.size():
+				inp["push"] = absf(sk.v) < B.MAX_PUSH_SPEED * 0.98
+				inp["x"] = signi(int(signf(sk.v))) if sk.v != 0.0 else sk.facing
+				return inp
 			inp["push"] = sk.fakie or absf(sk.v) < B.MAX_PUSH_SPEED * 0.98
 			if sk.v < 0.0 and not sk.fakie:
 				inp["x"] = 1  # 戻ってきたら右へ押す
@@ -79,6 +85,8 @@ func _air(w: Variant, sk: Skater, inp: Dictionary) -> void:
 	if what == "grind":
 		if sk.air_ticks == at and sk.popped:
 			inp["grind"] = true
+		if sk.popped:
+			inp["y"] = int(cur.get("y", 0))
 	elif KEYS.has(what.split("+")[0]):
 		if _grab_left > 0:
 			_grab_left -= 1
@@ -108,8 +116,9 @@ func _air(w: Variant, sk: Skater, inp: Dictionary) -> void:
 			inp["x"] = 1
 		return
 	# 上を押したまま着く(マニュアル)。手すりへ跳ぶ時は、手すりから出た後だけ(乗る時の上はノーズグラインドになる)
-	if cur.get("then", "") == "manual" and (what != "grind" or not sk.popped):
-		inp["y"] = -1
+	var then: String = cur.get("then", "")
+	if then in ["manual", "nose_manual"] and (what != "grind" or not sk.popped):
+		inp["y"] = -1 if then == "manual" else 1
 	if sk.air_ticks < at:
 		return
 	var target := landing_angle(w, sk)

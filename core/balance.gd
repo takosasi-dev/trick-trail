@@ -20,6 +20,7 @@ const LAND_TOL := 25.0
 const LAUNCH_ANGLE := 35.0
 const BAIL_TICKS := 60
 const SUBSTEP_PX := 12.0
+const END_WAIT_TICKS := 600  # 時間切れの後、連鎖の終わりを待つ上限(FR-11・§10)
 
 # --- 段差の面・コースの両端(§9.10 に無い)。地面で当たっても空中で当たっても、線に沿った速さ(空中は横の速さ)を逆にしてこの割合にする
 const WALL_BOUNCE := 0.3
@@ -35,6 +36,10 @@ const BALANCE_DRIFT_GROW := 0.15  # 乗っている 1 秒ごとに足す速さ(F
 const BALANCE_CORRECT := 2.0  # 上下を押している間に針を戻す速さ
 const RAIL_CATCH := 20.0  # 空中で足元が手すりの上下この距離にいれば、手すりのボタンで乗る
 const GRIND_FULL_TOL := 40.0  # お題「端から端まで」: 手すりの長さからこれだけ短くても端から端と数える
+
+# --- 区域とコース(§3)
+const AREAS := 4
+const COURSES_PER_AREA := 4
 
 # --- 目標(§9.10 に無い)
 const STICKER_R := 45.0  # 体の中心(足元から SPIN_CENTER_H 上)とステッカーの距離がこれ以下なら拾う
@@ -55,7 +60,11 @@ const CAM_ABOVE := 90.0  # 足元より上を画面の中心にする
 const OLLIE_POP_FRAME := 3  # 跳ぶの絵の、板を弾くコマ(印 pop)。踏み切りの時はここから流す
 const OLLIE_TUCK_FRAME := 5  # 跳ぶの絵の、膝を抱えたコマ。ここまで流したら空中の絵へ
 const GROUND_MARK_STEP := 160.0  # 地面の印の間(速さを見せる)
-const SHAKE_LEVELS := {"0": 0.0, "half": 0.5, "full": 1.0}  # 設定の画面は Phase 3。今は起動引数 --shake=0|half|full
+# 設定(FR-17・共通 §4)。揺れは 普通・半分・なし、白い光は入り切り。音量は 0〜1 を SFX_STEP ずつ
+const SHAKE_LEVELS := {"full": 1.0, "half": 0.5, "off": 0.0}
+const SHAKE_ORDER := ["full", "half", "off"]  # 設定の画面で押すたびにこの順に替わる
+const DEFAULT_SFX := 0.8
+const SFX_STEP := 0.1
 const SHAKE_BAIL := 10.0  # 転んだ時の揺れ(px)
 const SHAKE_BIG_BANK := 8.0  # 大きい確定の揺れ
 const SHAKE_MS := 240
@@ -70,3 +79,7 @@ const BALANCE_BAR_GAP := 70.0  # 足元から目盛りまでの横の距離
 const STICKER_DRAW_R := 16.0  # ステッカーの絵(形だけ)
 const RAIL_POST_STEP := 120.0  # 手すりの支柱の間
 const SMOKE_TIMEOUT_SECONDS := 90.0  # --smoke の打ち切り
+const SMOKE_STEPS_PER_FRAME := 400  # --smoke でコースを流す時、1 フレームに回す step の数
+const RESULT_DELAY_SECONDS := 1.5  # 走りが終わってから結果の画面へ移るまで(run_end の後の大きな表示を見せる)
+const RESULT_INPUT_DELAY_MS := 700  # 結果の画面が出てからこの間は決定・戻るを受けない(走りの終わりの連打で進まない)
+const TIME_WARN_TICKS := 1200  # 残りがこれ以下なら残り時間の字を黄色に(10 秒)
