@@ -1,11 +1,12 @@
 """Godot と Blender を窓なしで回す入口(取り込み・テスト・書き出し・exe の smoke・絵の描き出し)。
 Godot の場所は環境変数 GODOT、Blender は BLENDER(無ければ PATH の godot / blender)。user:// は build/appdata に分ける。
-写し元: knock-chain の tools/gd.py(コミット 242bcba)。名前だけ TrickTrail に変えた。
+写し元: knock-chain の tools/gd.py(コミット 39fae28)。名前を TrickTrail に変えた。
 
     python tools/gd.py import
     python tools/gd.py test [test_core ...]
     python tools/gd.py export          build/TrickTrail.exe を作る
-    python tools/gd.py smoke           書き出した exe を --headless --smoke で起動し、終了コード 0 と SMOKE_OK を見る
+    python tools/gd.py smoke           書き出した exe を --headless --smoke で起動し(1-1 を記録のとおり自動で遊ぶ)、終了コード 0 と SMOKE_OK を見る
+    python tools/gd.py devsmoke        書き出さずに、開発版の Godot で同じ smoke を回す(実行時エラーを SCRIPT ERROR で拾う)
     python tools/gd.py art [<物> ...]  Blender で描き出し(art_out/)、シートにまとめる(assets/sprites/)
     python tools/gd.py run res://tools/<スクリプト>.gd [引数 ...]
 """
@@ -74,11 +75,13 @@ def main() -> int:
         if code == 0:
             print(f"EXPORT_OK {EXE.name} {EXE.stat().st_size} バイト")
         return code
-    if cmd == "smoke":  # 窓も音も出さない(--headless)。§9.11: 1 秒後に終了コード 0
+    if cmd == "smoke":  # 窓も音も出さない(--headless)。コースを記録のとおり自動で遊び、期待した点と events なら SMOKE_OK
         if not EXE.exists():
             print("先に python tools/gd.py export")
             return 1
         return _run([str(EXE), "--headless", "--", "--smoke"], 120, need=b"SMOKE_OK")
+    if cmd == "devsmoke":
+        return godot(["--", "--smoke"], timeout=120, need=b"SMOKE_OK")
     if cmd == "art":
         out = ROOT / "art_out"
         code = _run([BLENDER, "--background", "--factory-startup", "--python", str(ROOT / "tools" / "art" / "render.py"),

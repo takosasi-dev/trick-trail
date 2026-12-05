@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tricks": [
+    { "name": "kickflip", "label": "キックフリップ", "kind": "flip", "dir": "left", "ticks": 40, "points": 200 },
+    { "name": "heelflip", "label": "ヒールフリップ", "kind": "flip", "dir": "right", "ticks": 40, "points": 200 },
+    { "name": "front_spin", "label": "前回り", "kind": "spin", "dir": "front", "points": 300 },
+    { "name": "back_spin", "label": "後ろ回り", "kind": "spin", "dir": "back", "points": 300 }
+  ]
+}

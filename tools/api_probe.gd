@@ -5,22 +5,40 @@ extends SceneTree
 
 const METHODS := {
 	"SpriteFrames": ["add_animation", "remove_animation", "has_animation", "set_animation_speed", "set_animation_loop",
-		"get_animation_loop", "add_frame", "get_frame_count"],
-	"AnimatedSprite2D": ["play"],
-	"FileAccess": ["get_file_as_string"],
-	"JSON": ["parse_string"],
+		"get_animation_loop", "add_frame", "get_frame_count", "get_animation_speed"],
+	"AnimatedSprite2D": ["play", "pause", "is_playing"],
+	"FileAccess": ["get_file_as_string", "open", "store_string", "close"],
+	"JSON": ["parse_string", "stringify"],
 	"RegEx": ["create_from_string", "search_all"],
 	"SceneTree": ["create_timer", "quit"],
-	"OS": ["get_cmdline_user_args", "get_cmdline_args"],
-	"CanvasItem": ["draw_line"],
+	"OS": ["get_cmdline_user_args", "get_cmdline_args", "get_environment", "has_environment"],
+	"CanvasItem": ["draw_line", "draw_colored_polygon", "draw_polyline", "draw_string", "draw_string_outline", "queue_redraw"],
+	"DirAccess": ["get_files_at"],
+	"Geometry2D": ["get_closest_point_to_segment"],
+	"InputMap": ["add_action", "has_action", "action_add_event"],
+	"Input": ["is_action_pressed"],
+	"ShaderMaterial": ["set_shader_parameter"],
+	"RenderingServer": ["set_default_clear_color"],
+	"Engine": ["get_process_frames"],
+	"AudioStreamPlayer": ["play"],
+	"ResourceLoader": ["exists"],
+	"Time": ["get_ticks_msec", "get_ticks_usec"],
 }
 const PROPS := {
 	"AnimatedSprite2D": ["sprite_frames", "centered", "offset", "flip_h", "frame", "animation"],
 	"AtlasTexture": ["atlas", "region"],
-	"Label": ["text", "horizontal_alignment"],
+	"Shader": ["code"],
+	"ShaderMaterial": ["shader"],
+	"CanvasItem": ["material", "modulate"],
+	"Node2D": ["position", "rotation"],
+	"InputEventKey": ["physical_keycode"],
+	"InputEventJoypadButton": ["button_index"],
+	"InputEventJoypadMotion": ["axis", "axis_value"],
+	"AudioStreamPlayer": ["stream", "pitch_scale", "volume_db"],
 }
 const SIGNALS := {
 	"AnimatedSprite2D": ["frame_changed", "animation_finished"],
+	"CanvasItem": ["draw"],
 }
 
 

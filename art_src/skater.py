@@ -1,6 +1,6 @@
-# 滑る人と板の形・骨・動き(押す・跳ぶ・キックフリップ)。render.py が build(kit) を呼ぶ。右(+X)へ滑る。左向きは Godot の flip_h。
+# 滑る人と板の形・骨・動き(乗る・押す・しゃがむ・跳ぶ・空中・キックフリップ・ヒールフリップ・転ぶ)。render.py が build(kit) を呼ぶ。右(+X)へ滑る。左向きは Godot の flip_h。
 # 人と板は 1 枚のシートに描く(板は骨でなく空の物の子。長い軸で回す)。人は体をカメラへ向け、足は板の上で前後に開く。
-# 跳ぶ高さと空中の角度は core が決めるので、絵は板からの相対の姿勢だけ(板の中心は足元の点の真上に置いたまま)。
+# 跳ぶ高さと空中の角度は core が決めるので、絵は板からの相対の姿勢だけ(転ぶ時だけ板が人から離れる)。
 import math
 
 import bpy
@@ -114,19 +114,21 @@ class Skater:
             kit.outline(o, P["line"], 0.014)
         return root
 
-    def pose(self, frame, hips=(0.0, 0.0), spine=0, head=0, arms=(60, 10, -60, -10), front=None, back=None, board=(0, 0, 0)):
-        """1 コマの姿勢。front・back は足首の位置 (x, z)。数値なら板の上のその lx に置く。arms = (前の腕, 前の肘, 後ろの腕, 後ろの肘)。"""
+    def pose(self, frame, hips=(0.0, 0.0), spine=0, head=0, arms=(60, 10, -60, -10), front=None, back=None, board=(0, 0, 0),
+             knees=(1, -1), tilt=(0, 0), board_x=0.0):
+        """1 コマの姿勢。front・back は足首の位置 (x, z)。数値なら板の上のその lx に置く。arms = (前の腕, 前の肘, 後ろの腕, 後ろの肘)。
+        knees: 膝の向き(前の足・後ろの足。+1 で前)。tilt: 靴の傾きの足し(度)。board_x: 板を前へずらす(m。転ぶ時だけ使う)。"""
         angles = {"spine": spine, "head": head, "arm_f": arms[0], "fore_f": arms[1], "arm_b": arms[2], "fore_b": arms[3]}
-        for side, foot, sx, knee in (("f", front, 1, 1), ("b", back, -1, -1)):
+        for side, foot, sx, knee, tl in (("f", front, 1, knees[0], tilt[0]), ("b", back, -1, knees[1], tilt[1])):
             on_board = not isinstance(foot, tuple)
             ankle = on_deck(foot, board) if on_board else foot
             hip = (HIP_X * sx + hips[0], HIP_Z + hips[1])
             t, sh, sh_abs = ik(hip, ankle, knee)
             flat = board[1] if on_board else 0.0  # 板の上では靴を板の傾きに合わせる
-            angles.update({f"thigh_{side}": t, f"shin_{side}": sh, f"foot_{side}": flat - sh_abs})
+            angles.update({f"thigh_{side}": t, f"shin_{side}": sh, f"foot_{side}": flat - sh_abs + tl})
         self.rig.pose(frame, angles, offset=hips)
         up, pitch, roll = board
-        self.board.location = (0, 0, BOARD_Z + up)
+        self.board.location = (board_x, 0, BOARD_Z + up)
         self.board.rotation_euler = (math.radians(roll), math.radians(-pitch), 0)
         self.board.keyframe_insert("location", frame=frame)
         self.board.keyframe_insert("rotation_euler", frame=frame)
@@ -137,6 +139,17 @@ class Skater:
             if fc.data_path == "rotation_euler" and fc.array_index == 0:
                 for kp in fc.keyframe_points:
                     kp.interpolation = "LINEAR"
+
+    def freeze(self):
+        """今あるキーの補間の曲線を固定する。後からキーを足すと自動の取っ手が全体で解き直され、前の動きの途中のコマが動いてしまうため。"""
+        curves = [fc for ob in (self.rig.obj, self.board) for fc in ob.animation_data.action.fcurves]
+        saved = [[(kp.handle_left[:], kp.handle_right[:]) for kp in fc.keyframe_points] for fc in curves]
+        for fc in curves:
+            for kp in fc.keyframe_points:
+                kp.handle_left_type = kp.handle_right_type = "FREE"
+        for fc, hs in zip(curves, saved):
+            for kp, (hl, hr) in zip(fc.keyframe_points, hs):
+                kp.handle_left, kp.handle_right = hl, hr
 
 
 def build(kit):
@@ -171,6 +184,41 @@ def build(kit):
     pose(66, hips=(0.0, -0.24), spine=10, arms=(118, 25, -115, -25), front=(0.2, BOARD_Z + up), back=(-0.23, BOARD_Z + up - 0.04), board=(0, 0, 300))
     pose(67, hips=(0.0, -0.3), spine=10, arms=(110, 20, -110, -20), front=0.2, back=-0.24, board=(0, 0, 360))
     pose(68, hips=(0.0, -0.26), spine=9, arms=(100, 20, -100, -20), front=0.2, back=-0.24, board=(0, 0, 360))
+    sk.freeze()  # ここまでの 3 つの動きは、下の動きを足しても 1 コマも変わらない
+
+    # 乗る(81〜87、繰り返す): 押す 1 コマ目と同じ足の置き方で、腰と背中が少し揺れるだけ
+    pose(81, hips=(0.04, -0.05), spine=8, arms=(45, 15, -55, -10), front=0.12, back=-0.22)
+    pose(83, hips=(0.04, -0.07), spine=9, arms=(47, 15, -57, -10), front=0.12, back=-0.22)
+    pose(85, hips=(0.04, -0.05), spine=8, arms=(44, 16, -53, -10), front=0.12, back=-0.22)
+    pose(87, hips=(0.04, -0.03), spine=7, arms=(43, 15, -53, -10), front=0.12, back=-0.22)
+
+    # しゃがむ(91、止める): 跳ぶ 35 と同じ
+    pose(91, hips=(-0.03, -0.32), spine=22, head=-8, arms=(15, 30, -25, -30), front=0.16, back=-0.33)
+
+    # 空中(95〜97、繰り返す): 板を足の下で水平に、膝を抱えて小さく
+    pose(95, hips=(0.0, -0.34), spine=14, arms=(120, 25, -118, -25), front=0.2, back=-0.24, board=(0, 0, 0))
+    pose(97, hips=(0.0, -0.30), spine=12, arms=(126, 25, -122, -25), front=0.2, back=-0.24, board=(0, 0, 0))
+
+    # ヒールフリップ(101〜108、24fps で 8 コマ = 40 tick): キックフリップの逆向きに 1 回転(roll 0 → -360)。
+    # 前の足は低い所から、かかとで板の横を払う(101 に印 flick)→ 107 で足で受ける(印 catch)
+    hup = 0.26
+    pose(101, hips=(0.0, -0.26), spine=4, arms=(112, 25, -122, -25), front=(0.42, BOARD_Z + 0.1), back=-0.25, board=(0, 2, 0), tilt=(28, 0))
+    pose(102, hips=(0.0, -0.24), spine=5, arms=(114, 25, -122, -25), front=(0.36, BOARD_Z + 0.14), back=(-0.24, BOARD_Z + 0.22), board=(0, 2, -60), tilt=(28, 0))
+    pose(103, hips=(0.0, -0.23), spine=6, arms=(116, 25, -122, -25), front=(0.3, BOARD_Z + hup), back=(-0.24, BOARD_Z + hup), board=(0, 1, -120), tilt=(20, 0))
+    pose(104, hips=(0.0, -0.22), spine=7, arms=(118, 25, -122, -25), front=(0.26, BOARD_Z + hup + 0.04), back=(-0.24, BOARD_Z + hup), board=(0, 0, -180), tilt=(10, 0))
+    pose(105, hips=(0.0, -0.22), spine=8, arms=(118, 25, -120, -25), front=(0.23, BOARD_Z + hup + 0.02), back=(-0.24, BOARD_Z + hup), board=(0, 0, -240))
+    pose(106, hips=(0.0, -0.24), spine=9, arms=(118, 25, -115, -25), front=(0.2, BOARD_Z + hup - 0.02), back=(-0.23, BOARD_Z + hup - 0.04), board=(0, 0, -300))
+    pose(107, hips=(0.0, -0.3), spine=10, arms=(110, 20, -110, -20), front=0.2, back=-0.24, board=(0, 0, -360))
+    pose(108, hips=(0.0, -0.26), spine=9, arms=(100, 20, -100, -20), front=0.2, back=-0.24, board=(0, 0, -360))
+
+    # 転ぶ(121〜131、0.5 秒): 後ろへ崩れる → 尻もち(板は前へ裏返って止まる)→ 起きる → 板に戻る(最後は乗る 81 と同じ)
+    g = ANKLE_UP
+    pose(121, hips=(-0.06, -0.12), spine=-12, head=6, arms=(150, 10, -140, -10), front=0.12, back=(-0.38, 0.35), board=(0, 18, 0))
+    pose(123, hips=(-0.08, -0.4), spine=-20, head=10, arms=(160, 0, -125, 0), front=(0.12, 0.5), back=(-0.22, 0.3), board=(0.25, 40, 0), board_x=0.45)
+    pose(125, hips=(-0.4, -0.84), spine=-10, arms=(70, 20, -22, 0), front=(-0.12, g), back=(-0.3, g), knees=(1, 1), board=(0, 0, 180), board_x=0.65)
+    pose(127, hips=(-0.3, -0.5), spine=25, head=-5, arms=(30, 40, -30, -20), front=(0.0, g), back=(-0.2, g), knees=(1, 1), board=(0, 0, 0), board_x=0.5)
+    pose(129, hips=(0.0, -0.2), spine=15, arms=(60, 15, -60, -15), front=0.12, back=(-0.46, g + 0.06), board=(0, 0, 0))
+    pose(131, hips=(0.04, -0.05), spine=8, arms=(45, 15, -55, -10), front=0.12, back=-0.22)
     sk.linear_roll()
 
     return {
@@ -181,5 +229,10 @@ def build(kit):
             "push": {"start": 1, "end": 24, "step": 2, "loop": True, "marks": {"step": 8}},
             "ollie": {"start": 31, "end": 50, "step": 2, "loop": False, "marks": {"pop": 37}},
             "kickflip": {"start": 61, "end": 68, "step": 1, "loop": False, "marks": {"flick": 61, "catch": 67}},
+            "ride": {"start": 81, "end": 88, "step": 2, "loop": True, "marks": {}},
+            "crouch": {"start": 91, "end": 91, "step": 2, "loop": False, "marks": {}},
+            "air": {"start": 95, "end": 98, "step": 2, "loop": True, "marks": {}},
+            "heelflip": {"start": 101, "end": 108, "step": 1, "loop": False, "marks": {"flick": 101, "catch": 107}},
+            "bail": {"start": 121, "end": 132, "step": 2, "loop": False, "marks": {}},
         },
     }

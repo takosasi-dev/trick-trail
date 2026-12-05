@@ -1,4 +1,4 @@
-# 絵の通り道のテスト: シートの表が共通 §5.3 の形で読め、動きとコマの数・印・足元の点が合う。色の表が palette.py と同じ。
+# 絵の通り道のテスト: シートの表が共通 §5.3 の形で読め、core が使う動きが全部あり、コマの数・印・足元の点・技の長さが合う。色の表が palette.py と同じ。
 # 写し元: knock-chain の tests/test_art.gd(コミット 242bcba)。
 extends "res://tests/suite.gd"
 
@@ -6,6 +6,7 @@ const Sprites := preload("res://ui/sprites.gd")
 const Actor := preload("res://ui/actor.gd")
 const Kit := preload("res://ui/kit.gd")
 const B := preload("res://core/balance.gd")
+const CourseStore := preload("res://core/course_store.gd")
 
 
 func test_skater_sheet_loads() -> bool:
@@ -14,12 +15,14 @@ func test_skater_sheet_loads() -> bool:
 	if s.is_empty():
 		return true
 	var f: SpriteFrames = s["frames"]
-	for anim: String in ["push", "ollie", "kickflip"]:
+	# core の anim(skater.gd の anim() と tricks.json の回し技)が全部シートにある
+	for anim: String in ["ride", "push", "crouch", "ollie", "air", "kickflip", "heelflip", "bail"]:
 		ok(f.has_animation(anim), "動き %s が無い" % anim)
-		ok(f.get_frame_count(anim) >= 2, "動き %s のコマが少ない" % anim)
-	eq(f.get_animation_loop("push"), true, "押すは繰り返す")
-	eq(f.get_animation_loop("ollie"), false, "跳ぶは繰り返さない")
-	eq(f.get_animation_loop("kickflip"), false, "キックフリップは繰り返さない")
+	for anim: String in ["ride", "push", "air"]:
+		eq(f.get_animation_loop(anim), true, "%s は繰り返す" % anim)
+	for anim: String in ["crouch", "ollie", "kickflip", "heelflip", "bail"]:
+		eq(f.get_animation_loop(anim), false, "%s は繰り返さない(core の時間でコマを置く)" % anim)
+	ok(f.get_frame_count("ollie") > B.OLLIE_TUCK_FRAME, "跳ぶの膝を抱えたコマがある")
 	eq(float(s["scale"]), 0.5, "2 倍で描いて半分で出す(共通 §5.2)")
 	return true
 
@@ -34,7 +37,7 @@ func test_sheet_counts_match_json() -> bool:
 
 func test_marks_once() -> bool:
 	var s := Sprites.load_sheet("skater")
-	for pair: Array in [["push", "step"], ["ollie", "pop"], ["kickflip", "flick"], ["kickflip", "catch"]]:
+	for pair: Array in [["push", "step"], ["ollie", "pop"], ["kickflip", "flick"], ["kickflip", "catch"], ["heelflip", "flick"], ["heelflip", "catch"]]:
 		var found := 0
 		for m: Array in s["marks"][pair[0]]:
 			if pair[1] in m:
@@ -43,12 +46,16 @@ func test_marks_once() -> bool:
 	return true
 
 
-func test_kickflip_lasts_trick_ticks() -> bool:
-	# 仕様書 §9.7 の例: キックフリップの ticks は 40(この間に着くと転ぶ)。絵の長さを同じにしておく
+func test_flip_tricks_last_trick_ticks() -> bool:
+	# 回し技の絵の長さ = tricks.json の ticks(この間に着くと転ぶ)。絵の印 pop の位置も balance と合う
 	var doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/skater.json"))
-	var a: Dictionary = doc["animations"]["kickflip"]
-	var ticks := roundi(a["frames"].size() / float(a["fps"]) * B.TICK_HZ)
-	eq(ticks, 40, "キックフリップの絵の長さ(tick)")
+	for t: Dictionary in CourseStore.load_tricks()["tricks"]:
+		if t["kind"] != "flip":
+			continue
+		var a: Dictionary = doc["animations"][t["name"]]
+		eq(roundi(a["frames"].size() / float(a["fps"]) * B.TICK_HZ), int(t["ticks"]), "%s の絵の長さ(tick)" % t["name"])
+	ok("pop" in doc["animations"]["ollie"]["frames"][B.OLLIE_POP_FRAME]["marks"], "OLLIE_POP_FRAME が印 pop のコマ")
+	eq(roundi(doc["animations"]["bail"]["frames"].size() / float(doc["animations"]["bail"]["fps"]) * B.TICK_HZ), B.BAIL_TICKS, "転ぶの絵の長さ = BAIL_TICKS")
 	return true
 
 

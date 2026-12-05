@@ -16,6 +16,17 @@ const PALETTE := {
 	"eye": "#1A1420",
 }
 
+# 画面だけの色(地面・字)。地面の絵は Phase 4〜5(FR-20)。それまでは折れ線を塗るだけ
+const C_SKY := Color("#2E2A3A")
+const C_GROUND := Color("#4A4458")
+const C_GROUND_TOP := Color("#B8AFC9")
+const C_GROUND_MARK := Color("#5C556C")
+const C_TEXT := Color("#F6F1E7")
+const C_DIM := Color("#B8AFC9")
+const C_LINE := Color("#1A1420")
+const C_BANK := Color("#F4D23C")
+const C_BAIL := Color("#E8553D")
+
 
 static func color(key: String) -> Color:
 	return Color(PALETTE[key])
